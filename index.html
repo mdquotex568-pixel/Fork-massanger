@@ -154,18 +154,16 @@
             flex-shrink: 0;
         }
         .chat-input-floating button:hover { color: var(--primary); }
-        .recording-indicator {
-            display: none; align-items: center; gap: 8px; color: var(--red); font-size: 16px;
+        .send-btn {
+            background: var(--primary) !important;
+            border-radius: 50%;
+            color: #fff !important;
         }
-        .recording-indicator .dot {
-            width: 10px; height: 10px; border-radius: 50%; background: var(--red);
-            animation: pulse 1s infinite;
-        }
-        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.3; } 100% { opacity: 1; } }
+        .send-btn:hover { background: var(--primary-dark) !important; }
 
         /* ===== Voice Recording Overlay (simple messenger style) ===== */
         .voice-overlay {
-            position: fixed; bottom: 100px; left: 50%; transform: translateX(-50%);
+            position: fixed; bottom: 120px; left: 50%; transform: translateX(-50%);
             background: var(--surface); border: 1px solid var(--border); border-radius: 30px;
             padding: 12px 20px; display: none; align-items: center; gap: 16px; z-index: 200;
             box-shadow: 0 5px 20px rgba(0,0,0,0.5);
@@ -175,6 +173,7 @@
             width: 12px; height: 12px; border-radius: 50%; background: var(--red);
             animation: pulse 1s infinite;
         }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.3; } 100% { opacity: 1; } }
         .voice-buttons { display: flex; gap: 12px; }
         .voice-btn {
             width: 40px; height: 40px; border-radius: 50%; border: none; cursor: pointer; font-size: 18px;
@@ -280,12 +279,12 @@
                 </div>
                 <div class="chat-messages" id="chatMessages"></div>
 
-                <!-- Floating Input (centered, buttons spaced) -->
+                <!-- Floating Input (centered) -->
                 <div class="chat-input-floating">
                     <button onclick="attachMedia()">📎</button>
                     <input type="text" id="messageInput" placeholder="Type a message...">
                     <button onclick="startVoiceRecording()" id="micBtn">🎤</button>
-                    <button onclick="sendMessage()">➤</button>
+                    <button class="send-btn" onclick="sendMessage()">➤</button>
                 </div>
             </div>
         </div>
@@ -619,7 +618,9 @@
             navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
                 mediaRecorder = new MediaRecorder(stream);
                 audioChunks = [];
-                mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+                mediaRecorder.ondataavailable = e => {
+                    if (e.data.size > 0) audioChunks.push(e.data);
+                };
                 mediaRecorder.onstop = () => {
                     stream.getTracks().forEach(t => t.stop());
                 };
@@ -648,12 +649,20 @@
         }
 
         async function sendVoiceRecording() {
-            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+            if (!mediaRecorder) return toast('No recording');
+            if (mediaRecorder.state !== 'inactive') {
                 mediaRecorder.stop();
+                // Wait for ondataavailable to fire
+                await new Promise(resolve => setTimeout(resolve, 300));
             }
             clearInterval(voiceTimerInterval);
             document.getElementById('voiceOverlay').style.display = 'none';
-            if (audioChunks.length === 0) return toast('No audio recorded');
+
+            if (audioChunks.length === 0) {
+                toast('No audio recorded');
+                return;
+            }
+
             const blob = new Blob(audioChunks, { type: 'audio/webm' });
             try {
                 const formData = new FormData();
@@ -665,7 +674,7 @@
                 });
                 const data = await resp.json();
                 if (data.status === 'ok' && data.data?.downloadPage) {
-                    const fileUrl = data.data.downloadPage.replace('http://', 'https://'); // ensure https
+                    const fileUrl = data.data.downloadPage.replace('http://', 'https://');
                     await db.collection('chats').doc(chatId).collection('messages').add({
                         senderId: currentUser.uid,
                         type: 'audio',
